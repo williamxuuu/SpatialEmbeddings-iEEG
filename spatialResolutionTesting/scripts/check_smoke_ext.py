@@ -17,7 +17,7 @@ EXPECTED = 10
 HELD_TESTS = {"train_shafts", "all_shafts", "heldout_unknown", "heldout_shuffled_cells"}
 
 
-def main(d: str) -> int:
+def main(d: str, n_held: int = 6, max_sec: float = MAX_SEC_PER_EPOCH, extra=None) -> int:
     runs = {}
     for mp in glob.glob(os.path.join(d, "*", "metrics.json")):
         m = json.load(open(mp))
@@ -34,13 +34,13 @@ def main(d: str) -> int:
             fails.append(f"{name}: non-finite training loss")
         if not math.isfinite(auc):
             fails.append(f"{name}: test AUC not finite")
-        if max(secs) > MAX_SEC_PER_EPOCH:
-            fails.append(f"{name}: an epoch took {max(secs):.0f} s > {MAX_SEC_PER_EPOCH:.0f} s (I/O stall?)")
+        if max(secs) > max_sec:
+            fails.append(f"{name}: an epoch took {max(secs):.0f} s > {max_sec:.0f} s (I/O stall?)")
         if name.startswith("held"):
             ho = m.get("heldout") or {}
             subs = set(m["test_per_subject_auc"])
-            if len(subs) != 6 or not all(s.endswith("h") for s in subs):
-                fails.append(f"{name}: test subjects {sorted(subs)} are not the 6 held-out pseudo-subjects")
+            if len(subs) != n_held or not all(s.endswith("h") for s in subs):
+                fails.append(f"{name}: test subjects {sorted(subs)} are not the {n_held} held-out pseudo-subjects")
             want = HELD_TESTS if "none" not in name else {"train_shafts", "all_shafts"}
             got = set(ho.get("tests") or {})
             if got != want:
@@ -69,6 +69,8 @@ def main(d: str) -> int:
         print(f"s25 keeps {share:.2f} of the training shafts (target 0.25)")
         if not 0.15 <= share <= 0.4:
             fails.append(f"s25 kept {share:.2f} of training shafts")
+    if extra is not None:
+        extra(runs, fails)
     print("PASS" if not fails else "FAIL:\n  " + "\n  ".join(fails))
     return 0 if not fails else 1
 

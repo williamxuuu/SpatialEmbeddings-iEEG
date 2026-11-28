@@ -73,3 +73,23 @@ def test_xheld_report_on_fake_runs(tmp_path):
     assert "Leak check" in text and "OK" in text
     assert "true - shuffled_cells = +0.0300" in text
     assert "R1 analysis failed" not in text, text
+
+
+def test_lite_style_subset_random_balanced_time_ordered():
+    from locemb.data.neuroprobe_adapter import lite_style_subset
+
+    class Fake:
+        n_classes = 2
+        def __len__(self):
+            return 20000          # 10000 per class, interleaved 1,0,1,0,...
+        def __getitem__(self, i):
+            return {"data": (i // 2 * 100, i // 2 * 100 + 50), "label": (i + 1) % 2}
+
+    sub = lite_style_subset(Fake(), 3500, "k")
+    assert len(sub) == 3500
+    labs = [sub[i]["label"] for i in range(len(sub))]
+    assert labs[::2] == [1] * 1750 and labs[1::2] == [0] * 1750
+    starts = [sub[i]["data"][0] for i in range(0, len(sub), 2)]
+    assert starts == sorted(starts)                       # time order kept
+    assert starts[-1] > 0.9 * 9999 * 100                  # spans the whole movie, not the start
+    assert [sub[i]["data"] for i in range(10)] == [lite_style_subset(Fake(), 3500, "k")[i]["data"] for i in range(10)]

@@ -23,6 +23,7 @@ from locemb.data.session_cache import build_session, default_cache_dir  # noqa: 
 ap = argparse.ArgumentParser()
 ap.add_argument("--config", default="configs/neuroprobe.yaml")
 ap.add_argument("--index", type=int, help="build only this one of the Lite sessions (0-11)")
+ap.add_argument("--pairs", help="comma list of subject:trial to build instead of the Lite 12, e.g. 5:0,6:1")
 ap.add_argument("overrides", nargs="*")
 a = ap.parse_args()
 cfg = load_config(a.config, dict(o.split("=", 1) for o in a.overrides))
@@ -36,6 +37,8 @@ from neuroprobe import config as npc  # noqa: E402
 spec = filter_spec(cfg.get("preprocess"))
 cache_dir = cfg["data"].get("cache_dir") or default_cache_dir(root)
 todo = list(npc.NEUROPROBE_LITE_SUBJECT_TRIALS)
+if a.pairs:
+    todo = [tuple(int(x) for x in p.split(":")) for p in a.pairs.split(",")]
 if a.index is not None:
     todo = [todo[a.index]]
 print(f"filter settings {spec} -> {cache_dir}")

@@ -49,7 +49,7 @@ import zlib
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import ConcatDataset, Dataset
+from torch.utils.data import ConcatDataset, Subset, Dataset
 
 from .base import DataBundle, SubjectInfo
 from .preprocess import WindowOps, filter_spec, zscore_mode
@@ -175,6 +175,23 @@ def _indices(ds) -> tuple[np.ndarray, np.ndarray, int]:
     if len(lens) != 1:
         raise RuntimeError(f"windows have different lengths: {sorted(lens)[:5]}")
     return np.array(starts), np.array(labels), lens.pop()
+
+
+def lite_style_subset(ds, max_samples: int, key: str):
+    """Neuroprobe Lite's window choice for a recording off the Lite list: Lite keeps, per
+    class, a random (not time-truncated) set of max_samples // n_classes windows, kept in
+    time order, classes interleaved (index 2p = class 1, 2p+1 = class 0 for binary tasks).
+    Neuroprobe's own max_samples instead keeps the EARLIEST windows, so it is not used.
+    Applied to a lite=False dataset (all windows, classes balanced)."""
+    n_cls = int(ds.n_classes)
+    per = len(ds) // n_cls
+    cap = min(per, max_samples // n_cls)
+    rng = np.random.default_rng(zlib.crc32(key.encode()))
+    keep = np.sort(rng.choice(per, size=cap, replace=False))
+    idx = [int(p * n_cls + c) for p in keep for c in range(n_cls)]
+    sub = Subset(ds, idx)
+    sub.n_classes = n_cls
+    return sub
 
 
 def _halves(n: int) -> tuple[np.ndarray, np.ndarray]:
@@ -304,11 +321,31 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
     held_out |= set(val_people)   # validation people keep all their electrodes, like test people
     tsub_seed = int(d.get("train_electrode_seed", 0))
     pairs = [(int(s), int(t)) for s, t in d["subject_trials"]]
+    # data.recordings: every (subject, trial) this run may use. Default = the 12 Neuroprobe
+    # Lite recordings. Full Brain Treebank (2026-11-28) adds others. Cross-session /
+    # held-out-shaft people train on their OTHER listed recording; cross_subject trains
+    # on every listed recording of the training people. Lite recordings are read exactly
+    # as before (Neuroprobe Lite windows); others get Lite-style windows (same balanced
+    # random cap of 3500 per recording, see lite_style_subset), so all people match.
     lite_pairs = set(npc.NEUROPROBE_LITE_SUBJECT_TRIALS)
+    recordings = [(int(s), int(t)) for s, t in (d.get("recordings") or npc.NEUROPROBE_LITE_SUBJECT_TRIALS)]
+    full_pairs = set(npc.NEUROPROBE_FULL_SUBJECT_TRIALS)
+    for p in set(recordings) | set(pairs):
+        if p not in full_pairs:
+            raise ValueError(f"(subject, trial) {p} is not a Brain Treebank recording: {sorted(full_pairs)}")
     for p in pairs:
-        if p not in lite_pairs:
-            raise ValueError(f"(subject, trial) {p} is not a Neuroprobe Lite session: "
-                             f"{sorted(lite_pairs)}")
+        if p not in set(recordings):
+            raise ValueError(f"subject_trials {p} must also be in data.recordings")
+    if split == "within_session" and not set(pairs) <= lite_pairs:
+        raise ValueError("split=within_session supports Neuroprobe Lite recordings only")
+
+    def partner(s: int, t: int) -> int:
+        """The training recording for cross-session: the person's other listed recording."""
+        other = [tt for ss, tt in recordings if ss == s and tt != t]
+        if len(other) != 1:
+            raise ValueError(f"person {s}: cross-session needs exactly one other recording in "
+                             f"data.recordings, found {other}")
+        return other[0]
 
     spec = filter_spec(cfg.get("preprocess"))
     cache_dir = d.get("cache_dir") or default_cache_dir(root)
@@ -432,6 +469,22 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
     trains, vals, tests, monitors, train_sids = [], [], [], [], set()
     extra_tests: dict = {}
     kw = dict(eval_name=eval_name, lite=True, output_indices=True)
+
+    def bench(s: int, t: int):
+        """Neuroprobe window indices for one recording (Lite, or Lite-style off the Lite list)."""
+        if (s, t) in lite_pairs:
+            return npb.BrainTreebankSubjectTrialBenchmarkDataset(subjects_npb[s], t, torch.float32, **kw)
+        ds = npb.BrainTreebankSubjectTrialBenchmarkDataset(subjects_npb[s], t, torch.float32,
+                                                           **{**kw, "lite": False})
+        return lite_style_subset(ds, npc.NEUROPROBE_LITE_MAX_SAMPLES, f"litestyle_{s}_{t}")
+
+    def xsession_fold(s: int, t: int) -> dict:
+        """Neuroprobe cross-session fold (train = other movie; val / test = first / second
+        half of the test movie), for any listed recording."""
+        test_ds = bench(s, t)
+        v, te = _halves(len(test_ds))
+        return {"train_dataset": bench(s, partner(s, t)), "train_t": partner(s, t),
+                "val_dataset": Subset(test_ds, v.tolist()), "test_dataset": Subset(test_ds, te.tolist())}
     if split in ("within_session", "cross_session"):
         for s, t in pairs:
             subj = subjects_npb[s]
@@ -440,8 +493,8 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
                 fold = folds[int(d.get("fold", 0))]
                 train_t = t
             else:
-                fold = npb.generate_splits_cross_session(subj, t, **kw)[0]
-                train_t = [tt for ss, tt in npc.NEUROPROBE_LITE_SUBJECT_TRIALS if ss == s and tt != t][0]
+                fold = xsession_fold(s, t)
+                train_t = fold["train_t"]
             trains.append(windows(s, train_t, fold["train_dataset"], train=True))
             vals.append(windows(s, t, fold["val_dataset"]))
             tests.append(windows(s, t, fold["test_dataset"]))
@@ -454,8 +507,8 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
         extra = {"train_shafts": [], "all_shafts": []}
         for s, t in pairs:
             subj = subjects_npb[s]
-            fold = npb.generate_splits_cross_session(subj, t, **kw)[0]
-            train_t = [tt for ss, tt in npc.NEUROPROBE_LITE_SUBJECT_TRIALS if ss == s and tt != t][0]
+            fold = xsession_fold(s, t)
+            train_t = fold["train_t"]
             trains.append(windows(s, train_t, fold["train_dataset"], train=True))
             # Validation (picks the epoch): TRAINING shafts on the first half of the test
             # movie, so no held-out-shaft label is used anywhere before the test.
@@ -495,7 +548,7 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
         for s, t in pairs:
             if s not in test_subjects:
                 continue
-            ds = npb.BrainTreebankSubjectTrialBenchmarkDataset(subjects_npb[s], t, torch.float32, **kw)
+            ds = bench(s, t)
             v, te = _halves(len(ds))
             if val_people:
                 # Model selection uses the validation person; the first half of the test
@@ -506,7 +559,7 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
             tests.append(windows(s, t, ds, te))
         for s, t in pairs:
             if s in val_people:
-                ds = npb.BrainTreebankSubjectTrialBenchmarkDataset(subjects_npb[s], t, torch.float32, **kw)
+                ds = bench(s, t)
                 vals.append(windows(s, t, ds))
                 print(f"[neuroprobe] validation person {s} trial {t} ({len(ds)} windows); not trained on")
         def _excluded(s, t):
@@ -517,7 +570,7 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
         # (one fixed random order per held-out set and train_subset_seed; take the first
         # k), so k=1 is inside k=2, which is inside k=5, and the same subset is used for
         # every spatial setting.
-        eligible = sorted({s for s, t in npc.NEUROPROBE_LITE_SUBJECT_TRIALS
+        eligible = sorted({s for s, t in recordings
                            if s in listed and s not in test_subjects and s not in val_people
                            and not _excluded(s, t)})
         chosen = set(eligible)
@@ -531,14 +584,14 @@ def make_neuroprobe(cfg: dict, seed: int) -> DataBundle:
             order = np.random.default_rng(zlib.crc32(key.encode())).permutation(eligible)
             chosen = {int(x) for x in order[:k]}
             print(f"[neuroprobe] training people (k={k}): {sorted(chosen)} of {eligible}")
-        for s, t in npc.NEUROPROBE_LITE_SUBJECT_TRIALS:
+        for s, t in recordings:
             if s in test_subjects or s in val_people or s not in listed or s not in chosen:
                 continue
             if _excluded(s, t):
                 movie = npc.BRAINTREEBANK_SUBJECT_TRIAL_MOVIE_NAME_MAPPING[f"btbank{s}_{t}"]
                 print(f"[neuroprobe] skip train sub {s} trial {t}: same movie as a test session ({movie})")
                 continue
-            ds = npb.BrainTreebankSubjectTrialBenchmarkDataset(subjects_npb[s], t, torch.float32, **kw)
+            ds = bench(s, t)
             trains.append(windows(s, t, ds, train=True))
             train_sids.add(f"btb{s:02d}")
     else:

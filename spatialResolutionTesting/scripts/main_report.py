@@ -233,6 +233,15 @@ def xsubj2(dirs: list[str], out: str) -> str:
                     continue
                 m, p, npos, n = ad.signflip(diff.groupby(level="fold").mean().to_numpy())
                 L.append(f"- {atlas} {c}: {m:+.4f} ({npos}/{n} people > 0, p = {p:.3f})")
+        if "destrieux" in set(e["spatial"]):
+            L.append("\n## C3 Destrieux - 20 mm cubes (e100)\n")
+            for c in cols:
+                a_ = e[e["spatial"] == "destrieux"].set_index(["fold", "seed"])[c]
+                b_ = e[e["spatial"] == "grid20"].set_index(["fold", "seed"])[c]
+                diff = (a_ - b_).dropna()
+                if not diff.empty:
+                    m, p, npos, n = ad.signflip(diff.groupby(level="fold").mean().to_numpy())
+                    L.append(f"- {c}: {m:+.4f} ({npos}/{n} people > 0, p = {p:.3f})")
         L.append("\nMedian seed SD per (encoding, density, person):\n")
         L.append(tab(df.groupby(["density", "spatial", "fold"])[cols].std(ddof=1)
                      .groupby(["density", "spatial"]).median().round(3)))
@@ -306,6 +315,9 @@ def xheld(dirs: list[str], out: str) -> str:
         L.append("\nTrue cubes vs no location (training-time), per density:")
         for sp in sorted(set(df["spatial"]) - {"none"}):
             L += [x.replace("- ", f"- {sp} ", 1) for x in contrast(df, sp, "none")]
+        if "destrieux" in set(df["spatial"]):
+            L.append("\nDestrieux - 20 mm cubes:")
+            L += contrast(df, "destrieux", "grid20")
         L.append("\nSchaefer 400 soft - hard:")
         L += contrast(df, "schaefer400_gauss3", "schaefer400_hard")
         L.append("\n## R3 coverage\n")

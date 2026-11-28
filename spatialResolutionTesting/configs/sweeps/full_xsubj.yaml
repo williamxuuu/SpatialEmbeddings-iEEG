@@ -1,0 +1,75 @@
+# FULL BRAIN TREEBANK, NEW PEOPLE (decided 2026-11-28). The calibrated new-person arm
+# (main_xsubj + main_xsubj_ext: our most reliable result, 6/6 people) on all 10 Brain
+# Treebank people instead of Neuroprobe Lite's 6. Leave-one-person-out, train on the
+# other 9. With 10 people the exact sign-flip floor drops from p = 0.031 to 0.002.
+# Recordings: the 12 Lite ones (read exactly as before) + people 5, 8, 9 (one movie
+# each) and person 6 (trials 1 and 4), with Lite-style windows (balanced random cap of
+# 3500 per recording; lite_style_subset). Training sessions showing a test movie are
+# dropped, as before.
+# Same protocol as main_xsubj_ext: fixed 20 epochs, last epoch; zero-shot + calibrated
+# (frozen model, linear readout on 10/25/100% of the held-out person's first half).
+#   e100: none, cubes 80/40/20/10/5 mm, Schaefer 400 / 1000 hard + soft (gauss3), and
+#         Destrieux (hard; BaRISTA's parcel level, ~4.7 electrodes per region)
+#   e30:  none + cubes 80/40/20/10/5 mm (training people keep 30% of their electrodes)
+# 10 people x 6 seeds: e100 11 x 60 = 660; e30 6 x 60 = 360; 1020 runs (~180-200 A100-h).
+# Analysis, fixed before running (scripts/main_report.py xsubj2 results/full_xsubj):
+#   C1 gain over none per encoding, density and calibration level; best cube per density
+#   C2 soft - hard per Schaefer atlas (prediction: larger at 1000 than 400)
+#   C3 Destrieux vs 20 mm cubes (prediction: similar; they match in electrodes per region)
+config: configs/neuroprobe_v2.yaml
+exp_name: full_xsubj
+overrides:
+  model.name: transformer
+  data.split: cross_subject
+  data.eval_name: speech
+  data.electrodes: all
+  data.recordings: [[1, 1], [1, 2], [2, 0], [2, 4], [3, 0], [3, 1], [4, 0], [4, 1], [7, 0], [7, 1], [10, 0], [10, 1], [5, 0], [6, 1], [6, 4], [8, 0], [9, 0]]
+  data.subject_trials: [[1, 2], [2, 4], [3, 1], [4, 1], [5, 0], [6, 4], [7, 1], [8, 0], [9, 0], [10, 1]]
+  model.frontend: stft
+  preprocess.zscore: session
+  preprocess.reref: car
+  model.readout: cls
+  train.epochs: 20
+  train.min_epochs: 20
+  train.select: last
+  train.calibrate: [0.1, 0.25, 1.0]
+axes:
+  fold:
+    ho01: {data.test_subjects: [1]}
+    ho02: {data.test_subjects: [2]}
+    ho03: {data.test_subjects: [3]}
+    ho04: {data.test_subjects: [4]}
+    ho05: {data.test_subjects: [5]}
+    ho06: {data.test_subjects: [6]}
+    ho07: {data.test_subjects: [7]}
+    ho08: {data.test_subjects: [8]}
+    ho09: {data.test_subjects: [9]}
+    ho10: {data.test_subjects: [10]}
+  density:
+    e30:  {data.train_electrode_frac: 0.3}
+    e100: {data.train_electrode_frac: 1.0}
+  spatial:
+    none:                {spatial.type: none}
+    grid80:              {spatial.type: region, spatial.atlas: grid80}
+    grid40:              {spatial.type: region, spatial.atlas: grid40}
+    grid20:              {spatial.type: region, spatial.atlas: grid20}
+    grid10:              {spatial.type: region, spatial.atlas: grid10}
+    grid5:               {spatial.type: region, spatial.atlas: grid5}
+    schaefer400_hard:    {spatial.type: region, spatial.atlas: schaefer400, spatial.mode: hard}
+    schaefer400_gauss3:  {spatial.type: region, spatial.atlas: schaefer400, spatial.mode: gaussian, spatial.sigma_mm: 3}
+    schaefer1000_hard:   {spatial.type: region, spatial.atlas: schaefer1000, spatial.mode: hard}
+    schaefer1000_gauss3: {spatial.type: region, spatial.atlas: schaefer1000, spatial.mode: gaussian, spatial.sigma_mm: 3}
+    destrieux:           {spatial.type: region, spatial.atlas: destrieux, spatial.mode: hard}
+  seed:
+    "0": {seed: 0, data.train_electrode_seed: 0}
+    "1": {seed: 1, data.train_electrode_seed: 1}
+    "2": {seed: 2, data.train_electrode_seed: 2}
+    "3": {seed: 3, data.train_electrode_seed: 3}
+    "4": {seed: 4, data.train_electrode_seed: 4}
+    "5": {seed: 5, data.train_electrode_seed: 5}
+exclude:
+  - {density: e30, spatial: schaefer400_hard}
+  - {density: e30, spatial: schaefer400_gauss3}
+  - {density: e30, spatial: schaefer1000_hard}
+  - {density: e30, spatial: schaefer1000_gauss3}
+  - {density: e30, spatial: destrieux}
