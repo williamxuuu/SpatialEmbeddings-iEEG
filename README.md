@@ -20,6 +20,8 @@ The question is a mechanism question. Is there a best location resolution, and d
 
 **Link to prior work.** BaRISTA (NeurIPS 2025) found Destrieux parcels beat coordinates and lobes. On our people, Destrieux has **4.7 electrodes per occupied region** and 20 mm cubes **3.9**. Its parcels may sit at the same coverage optimum rather than winning only through anatomy. The full Brain Treebank run tests this directly.
 
+**Paper draft:** [`paper/main.pdf`](paper/main.pdf) (AAAI-27 format, rebuilt from results by `paper/build.sh`).
+
 ## Experiments and reports
 
 | Experiment | Question | Runs | Report |

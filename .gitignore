@@ -29,3 +29,8 @@ papers/
 
 # Per-electrode feature dumps from patient recordings (large; derived data)
 *.npz
+paper/*.aux
+paper/*.log
+paper/*.blg
+paper/*.out
+paper/*.bbl

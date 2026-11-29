@@ -1,0 +1,18 @@
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{3}{c}{Held-out AUC, training shafts kept} & \multicolumn{2}{c}{At 100\%} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Location code & 25\% & 50\% & 100\% & Cov. & True$-$swap \\
+\midrule
+No location & 0.532 & 0.509 & 0.498 & -- & -- \\
+\midrule
+Cubes 80 mm & 0.536 & 0.525 & 0.516 & 1.00 & -0.006$^{2/6}$ \\
+Cubes 40 mm & 0.537 & 0.513 & 0.552 & 0.94 & +0.062$^{6/6}$ \\
+Cubes 20 mm & 0.542 & 0.537 & 0.538 & 0.77 & +0.011$^{5/6}$ \\
+Cubes 10 mm & 0.526 & 0.543 & 0.555 & 0.37 & +0.029$^{4/6}$ \\
+Cubes 5 mm & 0.524 & 0.529 & 0.543 & 0.07 & +0.014$^{6/6}$ \\
+\midrule
+Schaefer-400 hard & 0.525 & 0.586 & 0.605 & 0.71 & +0.071$^{5/6}$ \\
+Schaefer-400 soft & 0.544 & 0.582 & 0.576 & 0.91 & +0.078$^{6/6}$ \\
+\bottomrule
+\end{tabular}
