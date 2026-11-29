@@ -58,12 +58,32 @@ python scripts/plot_results.py results/exp1_resolution --kind curve
 python scripts/plot_results.py ../softRegionTesting/results/exp2_soft_regions --kind dots
 ```
 
+## Results
+
+The findings and links to every report are in the [top-level README](../README.md). Reports are in [`reports/`](reports/). Each is written by `scripts/main_report.py` from `results/` and follows the analysis fixed in the matching sweep header.
+
+## Main protocol (as run)
+
+- **Data:** Brain Treebank via Neuroprobe, `speech` task, every usable contact (`data.electrodes: all`).
+  - Lite recordings by default.
+  - `data.recordings` adds any other recording, with Lite-style windows (balanced random cap of 3500 per recording).
+- **Recipe:** STFT front end, session z-scoring, CLS readout (`configs/neuroprobe_v2.yaml`, chosen in Phase 0).
+  - CAR reference, except held-out shafts, which use the shaft Laplacian: it never mixes a hidden shaft into a training channel.
+- **Splits** (`data.split`):
+
+  | Split | What it does |
+  |---|---|
+  | `cross_session` | Train on one movie, test on the other. |
+  | `cross_subject` | Leave one person out. Fixed 20 epochs, last epoch. `train.calibrate` adds the frozen-model readout refit. |
+  | `heldout_shafts` | Whole shafts hidden. Model selection uses the training shafts; the test uses the hidden shafts only. |
+
+- **Statistics:** seed (and split) means per person, then an exact sign-flip test across people.
+- **Cluster:** submit chains with `slurm/submit_*.sh`. Each one is: concurrent smoke test → gate script → sweeps → reports.
+
 ## Status / known gaps
 
-- **Tested locally:** the synthetic pipeline, every spatial mode, the controls, the atlases (nilearn), result collection, and the plots.
-  - On synthetic data with a known location rule, 40 mm cubes beat "no location" (test AUC 0.73 vs 0.57), and shuffling the locations removed the gain (0.55). This was a single seed and is a plumbing check only.
-- **Neuroprobe adapter:** written against Neuroprobe's own code (pinned commit) and tested on a fake data folder laid out like Brain Treebank. It has not run on the real recordings yet: run `scripts/inspect_neuroprobe.py` first (see `docs/pilot.md`).
-- **Preprocessing:** filters run once over each whole recording (`data/session_cache.py`), not per window. Per-window filtering inflated 1-4 Hz power ~2x in a simulated test.
-- **Not yet run:** the Slurm scripts on PACE. The account, QOS, and GPU names in `cluster.env.example` need confirming.
-- **The models are stand-ins.** The transformer is a small BaRISTA/PopT-style model trained from scratch. To ask "does the best resolution depend on architecture?", wrap the real models (BaRISTA, PopT, ...) behind `build_model` in `src/locemb/models/__init__.py`.
-- **Lobe grouping is approximate:** keyword rules over Harvard-Oxford labels (`spatial/atlases.py`). For exact parity with BaRISTA, use the dataset's own labels (`spatial.source: dataset_labels`) once they're loaded.
+- **Done:** every experiment in the top-level README on Neuroprobe Lite (6 people). Full Brain Treebank (10 / 7 people) is running (`slurm/submit_full.sh`).
+- **One task so far** (speech vs. non-speech). Other Neuroprobe tasks are untested.
+- **The model is a stand-in:** a small BaRISTA/PopT-style transformer trained from scratch. To ask whether the best resolution depends on architecture, wrap real models behind `build_model` in `src/locemb/models/__init__.py`.
+- **People 5, 8 and 9 have one movie each,** so they can't take part in train-on-one-movie tests (cross-session, held-out shafts).
+- **Lobe grouping is approximate:** keyword rules over Harvard-Oxford labels (`spatial/atlases.py`).

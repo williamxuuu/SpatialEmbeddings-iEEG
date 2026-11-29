@@ -26,3 +26,6 @@ third_party/
 
 # Paper PDFs (~100 MB; keep them in Zotero, not git)
 papers/
+
+# Per-electrode feature dumps from patient recordings (large; derived data)
+*.npz
